@@ -1,13 +1,12 @@
 
-name: Update beIN MENA EPG
+name: Update EPG
 
 on:
   schedule:
     - cron: '5 * * * *'
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
       - 'channels/**'
       - '.github/workflows/update-epg.yml'
@@ -25,50 +24,57 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - name: Checkout this repository
+      - name: Checkout this repo
         uses: actions/checkout@v4
 
-      - name: Checkout iptv-org EPG
+      - name: Checkout iptv-org/epg
         uses: actions/checkout@v4
         with:
           repository: iptv-org/epg
           ref: master
           path: epg-tool
 
-      - name: Setup Node.js
+      - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: epg-tool/package-lock.json
 
       - name: Install dependencies
         working-directory: epg-tool
         run: npm ci
 
-      - name: Generate beIN EPG
+      - name: Prepare output folder
+        run: mkdir -p docs
+
+      - name: Generate guide
         working-directory: epg-tool
         run: |
+          cp ../channels/beinsports.com_mena-en.channels.xml sites/beinsports.com/beinsports.com_mena-en.channels.xml
           npm run grab --- \
-            --site=beinsports.com \
-            --output=../guide.xml \
+            --channels=sites/beinsports.com/beinsports.com_mena-en.channels.xml \
+            --output=../docs/guide.xml \
             --days=5 \
             --maxConnections=5
 
       - name: Check generated guide
         run: |
-          test -s guide.xml
           echo "Channels:"
-          grep -c '<channel ' guide.xml || true
+          grep -c '<channel ' docs/guide.xml || true
           echo "Programmes:"
-          grep -c '<programme ' guide.xml || true
+          grep -c '<programme ' docs/guide.xml || true
+          test -s docs/guide.xml
+          test "$(grep -c '<programme ' docs/guide.xml || true)" -gt 0
 
-      - name: Publish XMLTV
+      - name: Commit and push
         run: |
-          mkdir -p docs
-          cp guide.xml docs/guide.xml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/guide.xml
-          if ! git diff --staged --quiet; then
-            git commit -m "Update beIN EPG"
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "Update EPG"
             git push
           fi
